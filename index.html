@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Le Manoir des Nombres - Simulateurs Visuels</title>
+    
+    <!-- React & ReactDOM via CDN -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <script>
+      Babel.registerPreset('react-classic', {
+        presets: [
+          [Babel.availablePresets['react'], { runtime: 'classic' }]
+        ]
+      });
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        halloween: { dark: '#130b21', purple: '#4c1d95', orange: '#ea580c', green: '#16a34a', light: '#f9fafb' }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #130b21; color: white; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; overflow-x: hidden; }
+        
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-5px); }
+            40%, 80% { transform: translateX(5px); }
+        }
+        .animate-shake { animation: shake 0.4s ease-in-out; }
+
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop { animation: popIn 0.3s ease-out forwards; }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-8px); }
+        }
+        .animate-float { animation: float 3s ease-in-out infinite; }
+        
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #130b21; }
+        ::-webkit-scrollbar-thumb { background: #ea580c; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-presets="react-classic">
+        const { useState, useEffect, useCallback } = React;
+
+        const CONCEPTS = [
+            { id: 0, title: "Les Bonds Magiques", desc: "Situer par bonds sur un axe" },
+            { id: 1, title: "L'Escalier Hanté", desc: "Ordonner visuellement des nombres" },
+            { id: 2, title: "Les Régularités", desc: "Suites et bonds numériques" }
+        ];
+
+        const generateRandomNumber = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+        const generateLevelData = (conceptId) => {
+            if (conceptId === 0) {
+                // Situer par bonds : Axe de 0 à 50
+                const target = generateRandomNumber(12, 48);
+                return { min: 0, max: 50, target };
+            } 
+            else if (conceptId === 1) {
+                // Ordonner visuellement : 5 nombres
+                const numbers = [];
+                while(numbers.length < 5) {
+                    const n = generateRandomNumber(10, 99);
+                    if (!numbers.includes(n)) numbers.push(n);
+                }
+                const orderType = Math.random() > 0.5 ? 'asc' : 'desc';
+                return { numbers, orderType };
+            }
+            else if (conceptId === 2) {
+                // Régularités : Les bonds demandés
+                const rules = [2, 5, 10, -5, -2, -3, -7];
+                const rule = rules[Math.floor(Math.random() * rules.length)];
+                
+                let start = rule < 0 ? generateRandomNumber(40, 80) : generateRandomNumber(2, 25);
+                const seq = [];
+                let curr = start;
+                for(let i=0; i<5; i++) {
+                    seq.push(curr);
+                    curr += rule;
+                }
+                
+                const hiddenIdx = generateRandomNumber(1, 4); // Cacher un nombre (pas le 1er)
+                const correctAns = seq[hiddenIdx];
+                
+                const choices = new Set([correctAns]);
+                while(choices.size < 3) {
+                    choices.add(correctAns + generateRandomNumber(-2, 2) * Math.abs(rule || 2));
+                }
+                
+                return { seq, rule, hiddenIdx, choices: Array.from(choices).sort((a,b)=>a-b) };
+            }
+        };
+
+        // --- COMPOSANTS DE SIMULATION ---
+
+        // SIMULATEUR 1 : Droite Numérique par Bonds (Visuel interactif)
+        const GameJumps = ({ data, onWin, showAnswerRequested, onActionComplete }) => {
+            const { min, max, target } = data;
+            const [pos, setPos] = useState(0);
+            const [history, setHistory] = useState([]);
+            const [hasWon, setHasWon] = useState(false);
+
+            useEffect(() => {
+                if (showAnswerRequested && !hasWon) {
+                    // Résolution optimale automatique
+                    let d = target - pos;
+                    let h = [...history];
+                    let p = pos;
+                    const jumps = d > 0 ? [10, 5, 2, 1] : [-10, -5, -2, -1];
+                    let remaining = Math.abs(d);
+                    
+                    for(let j of jumps) {
+                        const absJ = Math.abs(j);
+                        while(remaining >= absJ) {
+                            h.push({val: j, from: p, to: p + j});
+                            p += j;
+                            remaining -= absJ;
+                        }
+                    }
+                    setHistory(h);
+                    setPos(target);
+                    setHasWon(true);
+                    onWin();
+                    onActionComplete();
+                }
+            }, [showAnswerRequested]);
+
+            useEffect(() => {
+                if (pos === target && !hasWon) {
+                    setHasWon(true);
+                    onWin();
+                }
+            }, [pos, target]);
+
+            const doJump = (val) => {
+                if (hasWon) return;
+                const next = pos + val;
+                if (next >= min && next <= max) {
+                    setHistory([...history, {val, from: pos, to: next}]);
+                    setPos(next);
+                }
+            }
+
+            const undo = () => {
+                if (hasWon || history.length === 0) return;
+                const newHist = [...history];
+                newHist.pop();
+                setHistory(newHist);
+                setPos(newHist.length > 0 ? newHist[newHist.length-1].to : 0);
+            }
+
+            return (
+                <div className="flex flex-col items-center w-full animate-pop">
+                    <h3 className="text-2xl font-bold text-halloween-orange mb-2 text-center">
+                        Fais des bonds pour atteindre le chaudron à {target} !
+                    </h3>
+                    <p className="text-gray-300 text-sm mb-8 text-center">Utilise les boutons pour visualiser tes sauts.</p>
+
+                    {/* Zone de la Droite Numérique */}
+                    <div className="relative h-48 w-full max-w-3xl mb-8 bg-gray-900/60 rounded-xl p-4 border border-gray-700">
+                        {/* Ligne principale */}
+                        <div className="absolute bottom-10 left-4 right-4 h-2 bg-gray-600 rounded"></div>
+                        
+                        {/* Marqueurs début et fin */}
+                        <div className="absolute bottom-6 left-4 text-xs font-bold text-gray-400">0</div>
+                        <div className="absolute bottom-6 right-4 text-xs font-bold text-gray-400">{max}</div>
+
+                        {/* Cible (Chaudron) */}
+                        <div className="absolute bottom-12 transition-all duration-300 transform -translate-x-1/2 animate-float" 
+                             style={{ left: `calc(1rem + ${(target/max) * 100}% - ${(target/max)*2}rem)` }}>
+                            <div className="text-4xl text-center">🍲</div>
+                            <div className="text-center font-black text-halloween-green mt-1">{target}</div>
+                        </div>
+
+                        {/* Arcs des bonds */}
+                        <div className="absolute bottom-12 left-4 right-4 h-32 pointer-events-none">
+                            {history.map((h, i) => {
+                                const isFwd = h.val > 0;
+                                const leftVal = Math.min(h.from, h.to);
+                                const widthVal = Math.abs(h.val);
+                                const leftPct = (leftVal / max) * 100;
+                                const widthPct = (widthVal / max) * 100;
+                                const arcHeight = Math.min(80, 20 + widthVal * 4); // Plus le bond est grand, plus l'arc est haut
+
+                                return (
+                                    <div key={i} className="absolute bottom-0" style={{ left: `${leftPct}%`, width: `${widthPct}%`, height: `${arcHeight}px` }}>
+                                        <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" className="overflow-visible">
+                                            <path d={isFwd ? "M 2 98 Q 50 5 98 98" : "M 98 98 Q 50 5 2 98"} fill="none" stroke="#a855f7" strokeWidth="3" />
+                                            {isFwd ? <polygon points="90,90 100,100 90,110" fill="#a855f7" /> : <polygon points="10,90 0,100 10,110" fill="#a855f7" />}
+                                        </svg>
+                                        <div className="absolute top-0 left-1/2 transform -translate-x-1/2 -translate-y-full bg-gray-900 px-2 py-0.5 rounded-full text-xs font-bold text-purple-300 border border-purple-600">
+                                            {h.val > 0 ? `+${h.val}` : h.val}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {/* Position Actuelle (Fantôme) */}
+                        <div className={`absolute transition-all duration-500 transform -translate-x-1/2 z-20 ${pos === target ? 'bottom-16 scale-110' : 'bottom-12'}`}
+                             style={{ left: `calc(1rem + ${(pos/max) * 100}% - ${(pos/max)*2}rem)` }}>
+                            <div className="text-3xl text-center">👻</div>
+                            {pos !== target && <div className="text-center font-bold text-white mt-1 bg-black/50 rounded px-1">{pos}</div>}
+                        </div>
+                    </div>
+
+                    {/* Contrôles */}
+                    {!hasWon && (
+                        <div className="flex flex-col items-center gap-3">
+                            <div className="flex gap-2">
+                                {[10, 5, 2, 1].map(v => (
+                                    <button key={`p${v}`} onClick={() => doJump(v)} className="bg-purple-700 hover:bg-purple-600 font-bold text-white w-14 h-14 rounded-full text-lg shadow-lg border-2 border-purple-400 transition-transform hover:scale-105">
+                                        +{v}
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="flex gap-2 items-center">
+                                {[-1, -2, -5, -10].map(v => (
+                                    <button key={`m${v}`} onClick={() => doJump(v)} className="bg-orange-700 hover:bg-orange-600 font-bold text-white w-12 h-12 rounded-full shadow-lg border-2 border-orange-400 transition-transform hover:scale-105">
+                                        {v}
+                                    </button>
+                                ))}
+                                <button onClick={undo} className="ml-4 bg-gray-700 hover:bg-gray-600 p-3 rounded-full text-white font-bold text-sm">↩️ Annuler</button>
+                            </div>
+                        </div>
+                    )}
+                    {hasWon && <div className="text-2xl text-halloween-green font-bold animate-pop mt-4">✨ Bravo ! Le fantôme a atteint la potion ! ✨</div>}
+                </div>
+            );
+        };
+
+        // SIMULATEUR 2 : Escalier Visuel (Ordonner avec des hauteurs)
+        const GameStaircase = ({ data, onWin, showAnswerRequested, onActionComplete }) => {
+            const { numbers, orderType } = data;
+            const [items, setItems] = useState([...numbers]);
+            const [selectedIdx, setSelectedIdx] = useState(null);
+            const [hasWon, setHasWon] = useState(false);
+            const maxNum = Math.max(...items);
+
+            const checkWin = (arr) => {
+                const isAsc = orderType === 'asc' && arr.every((v,i) => i===0 || arr[i-1] <= v);
+                const isDesc = orderType === 'desc' && arr.every((v,i) => i===0 || arr[i-1] >= v);
+                if (isAsc || isDesc) { setHasWon(true); onWin(); }
+            };
+
+            useEffect(() => {
+                if (showAnswerRequested && !hasWon) {
+                    const sorted = [...items].sort((a, b) => orderType === 'asc' ? a - b : b - a);
+                    setItems(sorted);
+                    setHasWon(true);
+                    onWin();
+                    onActionComplete();
+                }
+            }, [showAnswerRequested]);
+
+            const handleSelect = (idx) => {
+                if (hasWon) return;
+                if (selectedIdx === null) {
+                    setSelectedIdx(idx);
+                } else {
+                    if (selectedIdx !== idx) {
+                        const newArr = [...items];
+                        const temp = newArr[selectedIdx];
+                        newArr[selectedIdx] = newArr[idx];
+                        newArr[idx] = temp;
+                        setItems(newArr);
+                        checkWin(newArr);
+                    }
+                    setSelectedIdx(null);
+                }
+            };
+
+            return (
+                <div className="flex flex-col items-center w-full animate-pop">
+                    <h3 className="text-2xl font-bold text-halloween-orange mb-2 text-center">
+                        Construis l'escalier en ordre {orderType === 'asc' ? 'croissant (qui monte)' : 'décroissant (qui descend)'} !
+                    </h3>
+                    <p className="text-gray-300 text-sm mb-8 text-center">Clique sur deux pierres pour les échanger. Observe leurs hauteurs.</p>
+
+                    <div className="flex items-end justify-center gap-4 w-full max-w-2xl h-64 bg-gray-900/60 p-4 border-b-4 border-gray-600 rounded-t-2xl relative">
+                        {items.map((num, i) => {
+                            // Calcul de la hauteur proportionnelle (minimum 25% pour visibilité)
+                            const heightPct = 25 + (num / maxNum) * 75; 
+                            const isSelected = selectedIdx === i;
+                            
+                            return (
+                                <div key={num} onClick={() => handleSelect(i)}
+                                     className={`w-20 flex flex-col items-center justify-end rounded-t-xl transition-all duration-500 ease-in-out cursor-pointer border-t-4 border-l-2 border-r-2 
+                                        ${isSelected ? 'border-yellow-400 bg-yellow-600/50 -translate-y-4 shadow-[0_0_15px_yellow]' : 'border-gray-500 bg-gray-700 hover:bg-gray-600'}
+                                        ${hasWon ? 'border-green-500 bg-green-800/80' : ''}
+                                     `}
+                                     style={{ height: `${heightPct}%` }}>
+                                    <div className="text-white font-black text-xl mb-4 bg-black/40 w-full text-center py-1">{num}</div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                    {hasWon && <div className="text-2xl text-halloween-green font-bold animate-pop mt-8">✨ Parfait ! L'escalier est régulier ! ✨</div>}
+                </div>
+            );
+        };
+
+        // SIMULATEUR 3 : Régularités Visuelles (Suites par bonds)
+        const GameSequenceArcs = ({ data, onWin, showAnswerRequested, onActionComplete }) => {
+            const { seq, rule, hiddenIdx, choices } = data;
+            const [userAns, setUserAns] = useState(null);
+            const [hasWon, setHasWon] = useState(false);
+            const [error, setError] = useState(false);
+
+            useEffect(() => {
+                if (showAnswerRequested && !hasWon) {
+                    setUserAns(seq[hiddenIdx]);
+                    setHasWon(true);
+                    onWin();
+                    onActionComplete();
+                }
+            }, [showAnswerRequested]);
+
+            const handleChoice = (ans) => {
+                if (hasWon) return;
+                if (ans === seq[hiddenIdx]) {
+                    setUserAns(ans);
+                    setHasWon(true);
+                    setError(false);
+                    onWin();
+                } else {
+                    setError(true);
+                    setTimeout(() => setError(false), 600);
+                }
+            };
+
+            return (
+                <div className="flex flex-col items-center w-full animate-pop">
+                    <h3 className="text-2xl font-bold text-halloween-orange mb-2 text-center">
+                        Trouve le nombre manquant dans cette suite !
+                    </h3>
+                    <p className="text-gray-300 text-sm mb-12 text-center">Observe attentivement les ponts pour comprendre la règle mathématique.</p>
+
+                    {/* Zone de la Suite avec Arcs */}
+                    <div className="flex items-center justify-center w-full max-w-4xl px-4">
+                        {seq.map((num, i) => {
+                            const isHidden = i === hiddenIdx && userAns === null;
+                            const displayVal = isHidden ? "?" : (i === hiddenIdx ? userAns : num);
+                            
+                            return (
+                                <React.Fragment key={i}>
+                                    {/* Boite de Nombre (Citrouille) */}
+                                    <div className={`relative flex items-center justify-center w-20 h-20 rounded-full border-4 shadow-lg text-2xl font-black transition-all
+                                        ${isHidden ? 'bg-gray-800 border-gray-600 text-gray-400 border-dashed' : 'bg-orange-600 border-orange-300 text-white'}
+                                        ${i === hiddenIdx && hasWon ? 'bg-green-600 border-green-300 scale-110' : ''}
+                                    `}>
+                                        {displayVal}
+                                    </div>
+                                    
+                                    {/* Arc de lien (Bond) */}
+                                    {i < seq.length - 1 && (
+                                        <div className="flex-1 relative mx-2 h-16 flex flex-col justify-end pb-8">
+                                            <svg className="w-full h-8 overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 50">
+                                                <path d="M 0 40 Q 50 -10 100 40" fill="none" stroke="#ea580c" strokeWidth="4" strokeDasharray="5,5" />
+                                                <polygon points="90,32 100,40 90,48" fill="#ea580c" />
+                                            </svg>
+                                            <div className="absolute top-0 left-1/2 transform -translate-x-1/2 -translate-y-4 bg-halloween-dark border border-orange-500 px-3 py-1 rounded-full text-orange-400 font-bold shadow-lg whitespace-nowrap">
+                                                {rule > 0 ? `+ ${rule}` : `- ${Math.abs(rule)}`}
+                                            </div>
+                                        </div>
+                                    )}
+                                </React.Fragment>
+                            );
+                        })}
+                    </div>
+
+                    {/* Contrôles de réponse */}
+                    {!hasWon && (
+                        <div className={`mt-16 flex gap-4 ${error ? 'animate-shake' : ''}`}>
+                            {choices.map((c, i) => (
+                                <button key={i} onClick={() => handleChoice(c)}
+                                        className="bg-purple-700 hover:bg-purple-600 text-white font-bold text-xl px-8 py-4 rounded-xl border-b-4 border-purple-900 transition-transform hover:-translate-y-1">
+                                    {c}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {hasWon && <div className="text-2xl text-halloween-green font-bold animate-pop mt-12">✨ Logique implacable ! La suite est complète ! ✨</div>}
+                </div>
+            );
+        };
+
+
+        // --- COMPOSANT PRINCIPAL (APP) ---
+        const App = () => {
+            const [currentConceptId, setCurrentConceptId] = useState(0);
+            const [gameData, setGameData] = useState(() => generateLevelData(0));
+            const [gameKey, setGameKey] = useState(0); 
+            
+            const [isWon, setIsWon] = useState(false);
+            const [showExplanation, setShowExplanation] = useState(false);
+            const [showTeacherGuide, setShowTeacherGuide] = useState(false);
+            const [showAnswerTrigger, setShowAnswerTrigger] = useState(false);
+
+            const loadLevel = (conceptId) => {
+                setCurrentConceptId(conceptId);
+                setGameData(generateLevelData(conceptId));
+                setIsWon(false);
+                setShowExplanation(false);
+                setShowAnswerTrigger(false);
+                setGameKey(k => k + 1);
+            };
+
+            const getExplanationText = () => {
+                if (!gameData) return "";
+                if (currentConceptId === 0) {
+                    return `Pour situer un nombre (${gameData.target}), l'astuce est de décomposer le trajet en "bonds" faciles. Commence par des grands bonds ronds (+10), puis affine avec des plus petits (+5, +2, +1). Tu peux même dépasser et reculer (-1, -2) ! Chaque arc représente visuellement un bond.`;
+                }
+                if (currentConceptId === 1) {
+                    return `L'ordre ${gameData.orderType === 'asc' ? 'croissant signifie du plus PETIT au plus GRAND' : 'décroissant signifie du plus GRAND au plus PETIT'}. En regardant la hauteur des blocs (comme un graphique), tu vois immédiatement si ton escalier est parfait ou s'il y a une erreur !`;
+                }
+                if (currentConceptId === 2) {
+                    return `Une suite numérique suit toujours une règle stricte : la "régularité". Ici, les arcs montrent que le bond est de ${gameData.rule > 0 ? '+'+gameData.rule : gameData.rule} à chaque étape. Pour trouver le nombre mystère, il suffit d'appliquer cette règle au nombre juste avant !`;
+                }
+            };
+
+            if (!gameData) return <div className="text-center mt-20">Chargement mystique... 🦇</div>;
+
+            return (
+                <div className="min-h-screen flex flex-col pb-10">
+                    {/* Header */}
+                    <header className="bg-halloween-purple p-4 shadow-lg flex justify-between items-center border-b-4 border-halloween-orange relative z-20">
+                        <div className="flex items-center space-x-3">
+                            <span className="text-3xl">🦇</span>
+                            <h1 className="text-2xl font-bold text-white tracking-wider uppercase">Le Manoir des Nombres</h1>
+                        </div>
+                        <button onClick={() => setShowTeacherGuide(true)} className="bg-gray-900 hover:bg-gray-800 text-white px-4 py-2 rounded-lg font-bold border border-gray-600 transition-colors flex items-center space-x-2">
+                            <span>📚</span> <span className="hidden sm:inline">Guide Enseignant</span>
+                        </button>
+                    </header>
+
+                    {/* Main Content */}
+                    <main className="flex-grow flex flex-col items-center pt-8 px-4 w-full max-w-5xl mx-auto">
+                        
+                        {/* Onglets Concepts */}
+                        <div className="flex flex-wrap justify-center gap-2 mb-8 bg-gray-900/60 p-2 rounded-full border border-gray-700">
+                            {CONCEPTS.map((concept) => (
+                                <button key={concept.id} onClick={() => loadLevel(concept.id)}
+                                    className={`px-6 py-2 rounded-full font-bold transition-all text-sm ${currentConceptId === concept.id ? 'bg-halloween-orange text-white shadow-[0_0_15px_rgba(234,88,12,0.6)]' : 'text-gray-400 hover:text-white hover:bg-gray-800'}`}>
+                                    {concept.id + 1}. {concept.title}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* Zone de Jeu */}
+                        <div className="bg-gray-800/80 w-full rounded-2xl shadow-2xl border border-gray-700 p-8 min-h-[450px] flex flex-col justify-center relative overflow-hidden">
+                            {currentConceptId === 0 && <GameJumps key={gameKey} data={gameData} onWin={() => setIsWon(true)} showAnswerRequested={showAnswerTrigger} onActionComplete={() => setShowAnswerTrigger(false)} />}
+                            {currentConceptId === 1 && <GameStaircase key={gameKey} data={gameData} onWin={() => setIsWon(true)} showAnswerRequested={showAnswerTrigger} onActionComplete={() => setShowAnswerTrigger(false)} />}
+                            {currentConceptId === 2 && <GameSequenceArcs key={gameKey} data={gameData} onWin={() => setIsWon(true)} showAnswerRequested={showAnswerTrigger} onActionComplete={() => setShowAnswerTrigger(false)} />}
+                        </div>
+
+                        {/* Explications Pédagogiques */}
+                        {showExplanation && (
+                            <div className="mt-6 w-full max-w-3xl bg-blue-900/30 border border-blue-500/50 p-6 rounded-xl animate-pop">
+                                <h4 className="text-blue-300 font-bold text-lg mb-2 flex items-center"><span>💡</span> <span className="ml-2">Observation Mathématique</span></h4>
+                                <p className="text-blue-100 leading-relaxed text-lg">{getExplanationText()}</p>
+                            </div>
+                        )}
+
+                        {/* Contrôles Généraux */}
+                        <div className="mt-8 flex flex-wrap justify-center gap-4">
+                            {!isWon && (
+                                <button onClick={() => setShowAnswerTrigger(true)} className="bg-gray-700 hover:bg-gray-600 text-white px-6 py-3 rounded-lg font-bold transition-colors flex items-center space-x-2">
+                                    <span>👁️</span> <span>Voir la réponse</span>
+                                </button>
+                            )}
+                            <button onClick={() => setShowExplanation(!showExplanation)} className="bg-indigo-700 hover:bg-indigo-600 text-white px-6 py-3 rounded-lg font-bold transition-colors flex items-center space-x-2">
+                                <span>📖</span> <span>{showExplanation ? 'Cacher les explications' : 'Voir les explications'}</span>
+                            </button>
+                            <button onClick={() => loadLevel(currentConceptId)} className="bg-halloween-orange hover:bg-orange-500 text-white px-6 py-3 rounded-lg font-bold transition-colors flex items-center space-x-2">
+                                <span>🔄</span> <span>Nouveau problème</span>
+                            </button>
+                            {isWon && (
+                                <button onClick={() => loadLevel((currentConceptId + 1) % CONCEPTS.length)} className="bg-halloween-green hover:bg-green-500 text-white px-8 py-3 rounded-lg font-bold text-lg transition-all shadow-[0_0_15px_rgba(22,163,74,0.6)] animate-pulse flex items-center space-x-2">
+                                    <span>➡️</span> <span>Niveau Suivant</span>
+                                </button>
+                            )}
+                        </div>
+                    </main>
+
+                    {/* Guide Enseignant Modal */}
+                    {showTeacherGuide && (
+                        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 animate-pop">
+                            <div className="bg-gray-900 border border-halloween-orange rounded-2xl max-w-2xl w-full p-8 shadow-2xl relative">
+                                <button onClick={() => setShowTeacherGuide(false)} className="absolute top-4 right-4 text-gray-400 hover:text-white text-3xl">&times;</button>
+                                <h2 className="text-3xl font-bold text-halloween-orange mb-4 flex items-center space-x-2"><span>📚</span> <span>Guide de l'enseignant</span></h2>
+                                <div className="space-y-4 text-gray-300">
+                                    <p>Ce nouvel outil est un véritable <strong>simulateur visuel</strong> pensé pour concrétiser des concepts abstraits.</p>
+                                    <ul className="list-disc pl-6 space-y-3 mt-4">
+                                        <li><strong className="text-white text-lg">Simulateur 1 : Les Bonds (Situer)</strong><br/>
+                                        La droite numérique n'est pas statique. En cliquant sur +10, -5, etc., l'élève visualise le principe de <em>décomposition</em> du nombre. Les arcs SVG modélisent exactement chaque saut physique effectué pour atteindre la cible.</li>
+                                        <li><strong className="text-white text-lg">Simulateur 2 : L'Escalier (Ordonner)</strong><br/>
+                                        Ordonner devient un exercice visuospatial. En échangeant les blocs dont la hauteur varie proportionnellement, la notion d'ordre "croissant/décroissant" devient évidente visuellement par la formation d'une ligne oblique (l'escalier).</li>
+                                        <li><strong className="text-white text-lg">Simulateur 3 : Les Suites (Régularités)</strong><br/>
+                                        Intègre spécifiquement les difficultés (+2, +5, +10, -5, -2, -3, -7). Les arcs reliant les nombres affichent la règle explicitement. L'enfant ne fait pas que deviner, il voit que l'addition/soustraction s'applique uniformément comme un pont entre chaque valeur.</li>
+                                    </ul>
+                                </div>
+                                <div className="mt-8 text-center">
+                                    <button onClick={() => setShowTeacherGuide(false)} className="bg-halloween-orange text-white px-8 py-3 rounded-full font-bold hover:bg-orange-600 transition-colors">
+                                        Fermer le guide
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
